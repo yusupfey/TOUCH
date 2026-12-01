@@ -1,0 +1,75 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+    container_name: touch_apparel_app
+    restart: unless-stopped
+    security_opt:
+      - seccomp:unconfined
+    working_dir: /var/www/html
+    volumes:
+      - ./touch-apparel:/var/www/html
+    environment:
+      DB_CONNECTION: pgsql
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_DATABASE: touch_apparel_db
+      DB_USERNAME: sa
+      DB_PASSWORD: 123456
+    networks:
+      - touch-apparel-net
+    depends_on:
+      - postgres
+
+  nginx:
+    image: nginx:alpine
+    container_name: touch_apparel_nginx
+    restart: unless-stopped
+    ports:
+      - "1111:80"
+    volumes:
+      - ./touch-apparel:/var/www/html
+      - ./docker/nginx/nginx.conf:/etc/nginx/nginx.conf
+    networks:
+      - touch-apparel-net
+    depends_on:
+      - app
+
+  # Dipakai sekali untuk menghasilkan public/build/manifest.json.
+  # Container PHP tidak memiliki Node, dan bind mount menimpa asset di dalam image.
+  assets:
+    image: node:22-alpine
+    container_name: touch_apparel_assets
+    working_dir: /var/www/html
+    profiles:
+      - build
+    volumes:
+      - ./touch-apparel:/var/www/html
+    command: sh -c "npm install --ignore-scripts && npm run build"
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: touch_apparel_postgres
+    restart: unless-stopped
+    shm_size: 1g
+    security_opt:
+      - seccomp:unconfined
+    environment:
+      POSTGRES_DB: touch_apparel_db
+      POSTGRES_USER: sa
+      POSTGRES_PASSWORD: 123456
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --auth-local=scram-sha-256"
+    volumes:
+      - touch-apparel-pgdata:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5433:5432"
+    networks:
+      - touch-apparel-net
+
+volumes:
+  touch-apparel-pgdata:
+
+networks:
+  touch-apparel-net:
+    driver: bridge
