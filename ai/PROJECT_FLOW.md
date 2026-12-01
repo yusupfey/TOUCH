@@ -626,13 +626,15 @@ Status order yang disarankan:
   `WAITING_VERIFICATION`   Bukti transfer sudah diupload
   `PAID`                   Pembayaran telah diverifikasi
   `PROCESSING`             Pesanan sedang diproses
+  `SHIPPED`                Pesanan dikirim, nomor resi tercatat
   `COMPLETED`              Pesanan selesai
   `REJECTED_PAYMENT`       Bukti transfer ditolak
   `CANCELLED`              Order dibatalkan
 
 Aturan: - Status harus diubah melalui business logic backend. -
 Perubahan status harus tercatat. - Jangan membiarkan member mengubah
-status order sendiri. - `REJECTED_PAYMENT` berarti bukti pembayaran
+status order sendiri, **kecuali** konfirmasi penerimaan `SHIPPED → COMPLETED`
+(keputusan 1 Desember 2026, §10.5). - `REJECTED_PAYMENT` berarti bukti pembayaran
 ditolak; member dapat mengupload ulang selama order masih memenuhi
 kebijakan pembayaran. - Order yang sudah `PAID` tidak boleh kembali ke
 `PENDING_PAYMENT` melalui aksi biasa. - Kebijakan pembatalan setelah
@@ -686,6 +688,30 @@ URL publik permanen untuk bukti transfer. - File hanya dapat diakses
 user yang berwenang. - Jangan menganggap upload bukti berarti pembayaran
 berhasil.
 
+**Keputusan implementasi 1 Desember 2026 (Phase 5):**
+
+1. Format bukti yang diterima: JPG, JPEG, PNG, WebP, dan PDF. Ukuran
+   maksimal 5 MB. Validasi dilakukan di server (`mimes` + `max`).
+2. File disimpan pada disk privat `local` di
+   `storage/app/private/payment-proofs` dengan nama hasil generate, bukan
+   nama asli dari browser.
+3. Satu order memiliki satu catatan `payments`; setiap unggahan ulang
+   membuat baris `payment_proofs` baru. Versi terakhir yang dipakai sebagai
+   bukti aktif, sehingga riwayat unggahan tetap dapat ditelusuri.
+4. Upload hanya tersedia ketika status order `PENDING_PAYMENT` atau
+   `REJECTED_PAYMENT`. Setelah status `WAITING_VERIFICATION`, `PAID`, atau
+   `CANCELLED`, member tidak dapat mengunggah ulang.
+5. Pratinjau bukti hanya lewat endpoint yang memeriksa ownership (member)
+   atau role administrator. Tidak ada tautan statis publik.
+6. `verified_by` dan `verified_at` dicatat untuk approve **dan** reject
+   sebagai identitas administrator yang memproses; `rejection_reason`
+   wajib diisi saat menolak.
+7. Setiap transisi status order yang berkaitan dengan pembayaran dicatat
+   di `order_status_histories`. Pengurangan/reservasi stok sengaja belum
+   dilakukan karena menunggu keputusan TBD No. 4.
+8. Notifikasi masih TBD (No. 11): perubahan status belum mengirim email
+   atau pesan lain, hanya tampil di UI dan audit trail.
+
 ### 10.4 Administrator verification
 
 ``` text
@@ -722,22 +748,35 @@ Check Transfer Amount, Date, and Reference
 ``` text
 PAID
   |
-  v
-PROCESSING
+  v  (admin input nomor resi → tombol "Kirim")
+SHIPPED
   |
-  v
-Prepare / Pack Order
-  |
-  v
-Shipping / Handover (TBD)
-  |
-  v
+  v  (admin ATAU member pemilik → "Selesaikan pesanan")
 COMPLETED
 ```
 
-TBD: - Apakah status `SHIPPED` diperlukan? - Apakah nomor resi
-disimpan? - Siapa yang boleh menandai order selesai? - Apakah member
-dapat mengonfirmasi penerimaan?
+**Keputusan implementasi 1 Desember 2026 (melengkapi Phase 5/6):**
+
+1. Status `SHIPPED` ditambahkan sebagai status "dalam pengiriman". Status
+   `PROCESSING` tetap tersedia untuk keperluan persiapan internal, tetapi
+   bukan prasyarat untuk `SHIPPED`.
+2. Nomor resi disimpan di kolom `orders.tracking_number`, bersama
+   `shipped_at` dan `completed_at`. Nomor resi wajib diisi administrator
+   saat tombol "Kirim" ditekan pada order berstatus `PAID`.
+3. Tombol "Selesaikan pesanan" tersedia untuk **administrator** dan
+   **member pemilik order** ketika status `SHIPPED`. Keduanya mengubah
+   status menjadi `COMPLETED`; member dengan demikian dapat mengonfirmasi
+   penerimaan.
+4. Setiap transisi (`PAID → SHIPPED`, `SHIPPED → COMPLETED`) dicatat di
+   `order_status_histories` beserta user yang melakukan aksi.
+5. Aksi admin per status: `PENDING_PAYMENT` → "Lihat pesanan" (status
+   berubah otomatis menjadi `WAITING_VERIFICATION` saat member mengunggah
+   bukti); `WAITING_VERIFICATION` → "Periksa pembayaran" (verifikasi
+   mengubah status menjadi `PAID`); `PAID` → "Kirim"; `SHIPPED` →
+   "Selesaikan pesanan".
+6. Daftar pesanan administrator menggunakan pagination dengan batas
+   20 data per halaman, dapat dicari (nomor order, nama, email) dan
+   difilter status tanpa menghilangkan parameter saat pindah halaman.
 
 ## 11. Stock Management
 
@@ -831,6 +870,12 @@ Melihat item, varian, kuantitas, harga snapshot, alamat, dan
 ringkasan. - Memeriksa bukti transfer. - Memverifikasi/menolak
 pembayaran. - Memperbarui status fulfillment sesuai alur. - Melihat
 riwayat status.
+
+Daftar order memakai pagination 20 data per halaman; pencarian dan filter
+status tetap tersimpan ketika berpindah halaman. Aksi fulfillment: `PAID`
+→ input nomor resi → `SHIPPED`; pada `SHIPPED` administrator dapat
+menyelesaikan order (member pemilik juga dapat melakukan konfirmasi
+penerimaan). Detail ada di §10.5.
 
 ### 12.5 Product management
 

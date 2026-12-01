@@ -42,7 +42,9 @@
 - Fortify: view login/register sudah dibuat di path yang dibinding; redirect per-role via `/home`; 2FA/passkeys masih aktif (menunggu keputusan). File `config/fortify.php`, `FortifyServiceProvider.php`, dan `CreateNewUser.php` dimiliki uid 82 sehingga tidak diubah langsung — role member dijamin oleh default kolom database.
 - Register + order wajib login (diterapkan): `email-verification` diaktifkan lewat `AppServiceProvider` (config read-only), `User` implements `MustVerifyEmail`, view verifikasi + kirim ulang, Gmail SMTP template dengan fallback `log` saat kredensial kosong, unique email sudah ada di migrasi users.
 - Order: tabel `carts`, `cart_items`, `orders`, `order_items`; area `/member` dengan middleware `auth` + `verified`; cart, checkout, riwayat & detail order; tombol beli menampilkan CTA login/verifikasi untuk user yang belum memenuhi syarat.
-- Belum: pengurangan/reservasi stok sengaja belum diterapkan (TBD #4); upload bukti transfer & verifikasi admin masih menyusul (Phase 5).
+- Pembayaran manual (Phase 5, 1 Desember 2026): tabel `payments`, `payment_proofs`, `order_status_histories`; form upload bukti di detail order member; private storage `storage/app/private/payment-proofs`; pratinjau terotorisasi; antrean pembayaran admin dengan approve/reject + alasan + audit `verified_by`/`verified_at`; status order `WAITING_VERIFICATION`/`PAID`/`REJECTED_PAYMENT`.
+- Manajemen pesanan admin (1 Desember 2026): daftar dengan pagination 20/alaman + pencarian + filter status, halaman detail, aksi Kirim (input no resi) `PAID → SHIPPED`, dan "Selesaikan pesanan" `SHIPPED → COMPLETED` oleh admin maupun member pemilik; kolom `tracking_number`/`shipped_at`/`completed_at`.
+- Belum: pengurangan/reservasi stok sengaja belum diterapkan (TBD #4); notifikasi pembayaran/pengiriman belum aktif (TBD #11); dashboard pendapatan & laporan periode masih Phase 6.
 - Email: karena kredensial Gmail belum diisi, mailer otomatis `log` (tautan verifikasi di `storage/logs/laravel.log`). Ditambah perintah `php artisan mail:check {email?}` untuk uji SMTP dan panel status email di halaman pengaturan admin.
 - Data produk/konten kini ada di seeder (masih data contoh development, bukan konten produksi final).
 - `php artisan migrate --seed` belum bisa dijalankan di host ini: PHP 8.5 hanya punya PDO tanpa driver `pdo_pgsql`/`pdo_sqlite`, dan daemon Docker tidak dapat diakses. Jalankan di dalam container Docker yang sudah memasang `pdo_pgsql`.
@@ -211,17 +213,19 @@ Katalog `/products`: search + filter kategori + pagination (filter tidak hilang 
 
 ---
 
-### Phase 5 — Manual Payment (Transfer Bank)
+### Phase 5 — Manual Payment (Transfer Bank) — SELESAI (1 Desember 2026)
 **Tujuan:** siklus upload bukti → verifikasi admin berjalan aman.
 
-- [ ] Migrasi & model: `payments`, `payment_proofs`, `site_settings` (rekening tujuan).
-- [ ] Informasi rekening tujuan dari `site_settings` (bukan hardcode).
-- [ ] Upload bukti transfer: validasi MIME + ukuran + ownership; simpan ke `storage/app/private/payment-proofs`.
-- [ ] Tidak ada URL publik permanen; preview hanya untuk owner & admin.
-- [ ] Status: `UNPAID` → `PROOF_UPLOADED` → `VERIFIED`/`REJECTED`; order mengikuti lifecycle.
-- [ ] Payment queue admin; approve/reject dengan alasan; catat `verified_by` + waktu.
-- [ ] Cegah verifikasi ganda; riwayat pembayaran member.
-- [ ] Tambah service `queue` di Compose hanya jika notifikasi async disetujui (TBD #11).
+- [x] Migrasi & model: `payments`, `payment_proofs`, `order_status_histories`. Tabel `site_settings` (rekening tujuan) sudah ada dari fase sebelumnya.
+- [x] Informasi rekening tujuan dari `site_settings` (bukan hardcode) — sudah dipakai di checkout & detail order.
+- [x] Upload bukti transfer: validasi `mimes:jpg,jpeg,png,webp,pdf` + `max:5120` + ownership + status order; simpan ke `storage/app/private/payment-proofs` via disk `local`.
+- [x] Tidak ada URL publik permanen; preview lewat endpoint `/member/orders/{order}/payment-proof` dan `/admin/payments/{payment}/proof` dengan `Cache-Control: private, no-store`.
+- [x] Status: `UNPAID` → `PROOF_UPLOADED` → `VERIFIED`/`REJECTED`; order: `PENDING_PAYMENT`/`REJECTED_PAYMENT` → `WAITING_VERIFICATION` → `PAID`/`REJECTED_PAYMENT`.
+- [x] Payment queue admin (filter status + pagination); approve/reject dengan alasan wajib; catat `verified_by` + `verified_at`.
+- [x] Cegah verifikasi ganda (guard `PROOF_UPLOADED`); versi bukti tersimpan di `payment_proofs`; riwayat status di `order_status_histories`.
+- [ ] Tambah service `queue` di Compose hanya jika notifikasi async disetujui (TBD #11) — belum, notifikasi masih TBD.
+
+**Keputusan implementasi:** format JPG/PNG/WebP/PDF, maks. 5 MB, satu `payments` per order dengan banyak `payment_proofs` (versi terakhir aktif), upload ulang hanya saat `PENDING_PAYMENT`/`REJECTED_PAYMENT`, stok belum disentuh (TBD #4). Detail ditulis di `PROJECT_FLOW.md` §10.3.
 
 **Output:** Pembayaran manual terverifikasi dengan audit trail.
 
@@ -230,9 +234,11 @@ Katalog `/products`: search + filter kategori + pagination (filter tidak hilang 
 ### Phase 6 — Order Fulfillment & Revenue
 **Tujuan:** admin memantau order & pendapatan nyata.
 
-- [ ] Update fulfillment `PAID` → `PROCESSING` → `COMPLETED` (status `SHIPPED`/resi → TBD #10.5).
-- [ ] `order_status_histories` pada setiap perubahan status.
-- [ ] Dashboard: total order, waiting payment, waiting verification, processing, completed.
+- [x] Daftar pesanan admin dengan pagination 20/alaman, pencarian, dan filter status (1 Desember 2026).
+- [x] Detail pesanan admin dengan aksi per status: `PENDING_PAYMENT` → lihat pesanan; `WAITING_VERIFICATION` → periksa pembayaran; `PAID` → Kirim + nomor resi → `SHIPPED`; `SHIPPED` → Selesaikan pesanan → `COMPLETED`. Member pemilik juga bisa menyelesaikan saat `SHIPPED`.
+- [x] Kolom `orders.tracking_number`, `shipped_at`, `completed_at` + status `SHIPPED` (keputusan TBD #10.5 di `PROJECT_FLOW.md` §10.5).
+- [x] `order_status_histories` pada upload bukti, verifikasi, pengiriman, dan penyelesaian.
+- [ ] Dashboard: total order, waiting payment, waiting verification, processing, completed, shipped.
 - [ ] Verified Revenue ditampilkan terpisah dari Total Order Value (TBD #13).
 - [ ] Filter periode: hari ini, 7 hari, bulan ini, rentang tanggal (TBD basis tanggal).
 - [ ] Top selling products & stok menipis.

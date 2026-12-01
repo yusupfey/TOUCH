@@ -14,6 +14,7 @@ use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\Member\CartController;
 use App\Http\Controllers\Member\CheckoutController;
 use App\Http\Controllers\Member\OrderController as MemberOrderController;
+use App\Http\Controllers\Member\PaymentController as MemberPaymentController;
 use App\Http\Controllers\StorefrontController;
 use Illuminate\Support\Facades\Route;
 
@@ -47,6 +48,13 @@ Route::prefix('member')->name('member.')->middleware(['auth', 'verified'])->grou
 
     Route::get('/orders', [MemberOrderController::class, 'index'])->name('orders.index');
     Route::get('/orders/{order}', [MemberOrderController::class, 'show'])->name('orders.show');
+
+    // Upload dan pratinjau bukti transfer: hanya pemilik order (auth + verified).
+    Route::post('/orders/{order}/payment-proof', [MemberPaymentController::class, 'store'])->name('orders.payment-proof.store');
+    Route::get('/orders/{order}/payment-proof', [MemberPaymentController::class, 'show'])->name('orders.payment-proof');
+
+    // Member menyelesaikan pesanan yang sedang dalam pengiriman.
+    Route::post('/orders/{order}/complete', [MemberOrderController::class, 'complete'])->name('orders.complete');
 });
 
 Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin'])->group(function (): void {
@@ -77,7 +85,15 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin'])->group(fun
     Route::put('users/{user}', [UserController::class, 'update'])->name('users.update');
 
     Route::get('orders', [OrderController::class, 'index'])->name('orders.index');
+    Route::get('orders/{order}', [OrderController::class, 'show'])->name('orders.show');
+    Route::post('orders/{order}/ship', [OrderController::class, 'ship'])->name('orders.ship');
+    Route::post('orders/{order}/complete', [OrderController::class, 'complete'])->name('orders.complete');
+
     Route::get('payments', [PaymentController::class, 'index'])->name('payments.index');
+    Route::get('payments/{payment}', [PaymentController::class, 'show'])->name('payments.show');
+    Route::get('payments/{payment}/proof', [PaymentController::class, 'proof'])->name('payments.proof');
+    Route::post('payments/{payment}/approve', [PaymentController::class, 'approve'])->name('payments.approve');
+    Route::post('payments/{payment}/reject', [PaymentController::class, 'reject'])->name('payments.reject');
 
     Route::get('settings', [SettingController::class, 'index'])->name('settings.index');
     Route::put('settings', [SettingController::class, 'update'])->name('settings.update');

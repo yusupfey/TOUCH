@@ -22,7 +22,14 @@
                             <p class="mt-1 text-xs text-muted">{{ $order->created_at->format('d M Y H:i') }} &middot; {{ $order->items->count() }} item</p>
                         </div>
                         <div class="text-right">
-                            <x-badge :label="$order->status" :tone="$order->status === 'PENDING_PAYMENT' ? 'accent' : 'muted'" />
+                            @php
+                                $tone = match ($order->status) {
+                                    \App\Models\Order::PENDING_PAYMENT, \App\Models\Order::PAID, \App\Models\Order::SHIPPED, \App\Models\Order::COMPLETED => 'accent',
+                                    \App\Models\Order::REJECTED_PAYMENT, \App\Models\Order::CANCELLED => 'danger',
+                                    default => 'muted',
+                                };
+                            @endphp
+                            <x-badge :label="$order->status" :tone="$tone" />
                             <p class="mt-2 text-sm font-bold">Rp {{ number_format($order->total, 0, ',', '.') }}</p>
                         </div>
                     </a>
